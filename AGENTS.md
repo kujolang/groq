@@ -1,0 +1,1 @@
+Root exports are in `groq.kujo`; native Groq code is `src/groq.kujo`; the AI SDK driver is `src/provider.kujo`. Run `bash scripts/release_quality_gate.sh`. Preserve Groq reasoning/tool metadata, use immutable dependencies, and do not modify AI SDK core.
