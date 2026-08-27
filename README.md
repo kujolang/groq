@@ -9,7 +9,10 @@ Fast Groq inference for Kujo through Groq's OpenAI-compatible API.
 ## Install
 
 ```bash
-kujo run /path/to/kennel/kennel.kujo --interpreter -- add github:kujolang/groq@v0.1.1 --alias groq
+kujo run /path/to/kennel/kennel.kujo \
+  --interpreter \
+  -- add github:kujolang/groq@v0.1.1 \
+  --alias groq
 kujo run /path/to/kennel/kennel.kujo --interpreter -- install
 export GROQ_API_KEY=your-key
 ```
