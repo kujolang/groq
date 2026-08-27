@@ -1,16 +1,45 @@
 # Kujo Groq Provider
 
-Native Groq OpenAI-compatible chat client with Groq reasoning, tools, vision, and an AI SDK adapter.
+[![Version](https://img.shields.io/badge/version-0.1.1-black)](https://github.com/kujolang/groq/releases/tag/v0.1.1)
+[![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+[![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-white.svg)](https://github.com/kujolang/kujo)
+
+Fast Groq inference for Kujo through Groq's OpenAI-compatible API.
+
+## Install
 
 ```bash
-kujo package-add github:kujolang/groq@v0.1.0
+kujo run /path/to/kennel/kennel.kujo --interpreter -- add github:kujolang/groq@v0.1.1 --alias groq
+kujo run /path/to/kennel/kennel.kujo --interpreter -- install
 export GROQ_API_KEY=your-key
 ```
 
+## 30-second quick start
+
 ```kujo
 from groq import create_client, client_chat
-c := create_client({})
-r := client_chat(c, {"model":"llama-3.3-70b-versatile","messages":[{"role":"user","content":"Hello"}],"reasoning_effort":"high"})
+client := create_client({})
+result := client_chat(client, {"model":"llama-3.3-70b-versatile","messages":[{"role":"user","content":"Hello from Kujo!"}]})
+print(result["data"]["choices"][0]["message"]["content"])
 ```
 
-Native use preserves Groq response fields, reasoning controls, tools, and usage metadata. `groq_provider()` supplies normalized AI SDK chat and streaming semantics. Tests are offline and credential-free.
+## Native API
+
+The native layer preserves Groq response fields, reasoning controls, tools, Compound behavior, supported vision, citations, and usage metadata.
+
+## AI SDK integration
+
+`groq_provider({"model": "llama-3.3-70b-versatile"})` supplies normalized chat and streaming semantics through the compatible driver.
+
+## Authentication and security
+
+Set `GROQ_API_KEY`. Remote endpoints require HTTPS; credentials are redacted and protected headers cannot be overridden.
+
+## Testing and documentation
+
+```bash
+bash scripts/release_quality_gate.sh
+bash scripts/verify_installed_package.sh
+```
+
+The default gate is deterministic and offline. See [docs/](docs/) for implementation and Contract v1 evidence.
