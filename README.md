@@ -12,7 +12,7 @@ The current package requires Kujo 1.6.0 or newer.
 
 ```bash
 kujo run /path/to/kennel/kennel.kujo \
-  -- add github:kujolang/groq@v0.1.1 \
+  -- add github:kujolang/groq@40d4e593e0d8ee597f2c245d7df4681fac216390 \
   --alias groq
 kujo run /path/to/kennel/kennel.kujo -- install
 export GROQ_API_KEY=your-key
