@@ -1,3 +1,60 @@
-test_setup { from src.provider import groq_provider, groq_driver }
+test_setup { from src.provider import groq_provider, groq_driver; from src.ai_sdk import create_client, chat_completion_stream }
 test "compatible driver preserves Groq options" { p:=groq_provider({"model":"llama-test"}); d:=groq_driver(); e:=d["encode_chat"]({"provider":p,"credential":"secret","messages":[{"role":"user","content":"hi"}],"resolved_options":{"model":"llama-test","reasoning_effort":"high"}}); assert_equal(contains(e["url"],"chat/completions"),1); assert_equal(contains(e["body"],"llama-test"),1) }
 test "driver maps chat response and usage" { r:=groq_driver()["decode_chat"]({"fallback_model":"m","data":{"model":"m","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":6}}}); assert_equal(r["output_text"],"ok"); assert_equal(r["usage"]["total_tokens"],6) }
+
+test "SDK preserves Groq tool turns and reasoning and Compound options" {
+    provider := groq_provider({"base_url":"https://gateway.example/v1/","model":"fixture"})
+    driver := groq_driver()
+    assert_false(driver["validate"](groq_provider({"base_url":"http://gateway.example"}))["ok"])
+    messages := [{"role":"assistant","content":"","tool_calls":[{"id":"t-1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},{"role":"tool","content":"fixture","tool_call_id":"t-1"}]
+    resolved := {"model":"fixture","stream":false,"max_tokens":400}
+    options := {"max_completion_tokens":256,"reasoning_format":"parsed","reasoning_effort":"high","compound_custom":{"tools":{"enabled_tools":[]}},"citation_options":"disabled","stream_options":{"include_usage":true}}
+    context := {"provider":provider,"credential":"fixture-key","messages":messages,"resolved_options":resolved,"options":options,"payload":{"model":"fixture","messages":messages,"max_tokens":400,"stream":false}}
+    encoded := driver["encode_chat"](context)
+    assert_equal(encoded["url"],"https://gateway.example/v1/chat/completions")
+    body := parse_json(encoded["body"])
+    assert_equal(body["messages"][1]["tool_call_id"],"t-1")
+    assert_equal(body["reasoning_effort"],"high")
+    assert_equal(body["reasoning_format"],"parsed")
+    assert_equal(body["compound_custom"]["tools"]["enabled_tools"],[])
+    assert_equal(body["max_completion_tokens"],256)
+    assert_equal(has_key(body,"max_tokens"),0)
+    assert_equal(has_key(body,"stream_options"),0)
+    options["include_reasoning"] = true
+    context["options"] = options
+    assert_equal(driver["encode_chat"](context),null)
+}
+
+test "SDK combines Groq terminal metadata and indexed tool calls" {
+    client := create_client(groq_provider({"model":"fixture"}),"fixture-key")
+    transport := func(url, options) {
+        assert_equal(options["redirects"],"none")
+        assert_equal(options["_headers"]["Authorization"],"Bearer fixture-key")
+        body := parse_json(options["_body"])
+        assert_equal(body["reasoning_effort"],"medium")
+        assert_equal(body["stream_options"]["include_usage"],true)
+        return Ok({"_status":200,"_stream_chunks":[
+            "data: {\"id\":\"reply\",\"choices\":[{\"delta\":{\"content\":\"hello\",\"reasoning\":\"fixture trace\",\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\"}}]}}]}\r\n\r\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"x_groq\":{\"id\":\"request-id\",\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2,\"total_tokens\":6,\"prompt_tokens_details\":{\"cached_tokens\":1}}}}\r\n\r\n",
+            "data: [DONE]\r\n\r\n"
+        ]})
+    }
+    result := chat_completion_stream(client,[{"role":"user","content":"hello"}],{"transport":transport,"max_retries":0,"reasoning_effort":"medium"},null)
+    assert_true(result["ok"])
+    assert_equal(result["output_text"],"hello")
+    assert_equal(result["finish_reason"],"tool_calls")
+    assert_equal(result["tool_calls"][0]["function"]["arguments"],"{}")
+    assert_equal(result["usage"]["total_tokens"],6)
+    assert_equal(result["usage"]["cached_input_tokens"],1)
+    assert_equal(result["raw"]["stream_events"][0]["choices"][0]["delta"]["reasoning"],"fixture trace")
+    assert_equal(result["raw"]["stream_events"][1]["x_groq"]["id"],"request-id")
+}
+
+test "driver rejects incomplete data and preserves structured error codes" {
+    driver := groq_driver()
+    assert_false(driver["decode_chat"]({"data":[]})["ok"])
+    assert_false(driver["decode_stream"]({"body_text":"data: {\"choices\":[]}\n\n"})["ok"])
+    response := driver["decode_error"]({"status_code":401,"data":{"error":{"message":"invalid key","code":"invalid_api_key"}}})
+    assert_equal(response["category"],"auth")
+    assert_equal(response["provider_code"],"invalid_api_key")
+}

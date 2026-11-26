@@ -1,3 +1,62 @@
-test_setup { from src.groq import create_client, client_chat, parse_stream }
+test_setup { from src.groq import create_client, client_chat, client_models, parse_stream }
 test "client validates host and bearer auth" { c:=create_client({"api_key":"secret","transport":func(url,o) { assert_equal(o["_headers"]["Authorization"],"Bearer secret"); return Ok({"_status":200,"_body":"{\"choices\":[]}"}) }}); assert_true(client_chat(c,{"model":"llama-test","reasoning_effort":"high"})["ok"]); assert_true(create_client({"base_url":"http://remote.example"})["validation_error"]!="") }
 test "stream parser and redaction" { p:=parse_stream(["data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n","data: [DONE]\n\n"],""); assert_true(p["ok"]); assert_equal(len(p["events"]),1); c:=create_client({"api_key":"secret","transport":func(url,o) { return Ok({"_status":401,"_body":"{\"error\":{\"message\":\"secret denied\"}}"}) }}); r:=client_chat(c,{}); assert_equal(contains(r["message"],"secret"),0) }
+
+test "native models and chat use bounded HTTPS transport on the configured origin" {
+    client := create_client({"base_url":"https://gateway.example/v1/","api_key":"fixture-key","timeout":8,"transport":func(url, options) {
+        assert_equal(url,"https://gateway.example/v1/models")
+        assert_equal(options["method"],"GET")
+        assert_equal(options["timeout"],8)
+        assert_equal(options["redirects"],"none")
+        assert_equal(options["_headers"]["Authorization"],"Bearer fixture-key")
+        assert_equal(has_key(options,"_body"),0)
+        return Ok({"_status":200,"_body":"{\"data\":[{\"id\":\"fixture\"}]}"})
+    }})
+    model_list := client_models(client)
+    match model_list {
+        case Ok(response): { assert_equal(parse_json(response["_body"])["data"][0]["id"],"fixture") }
+        case Err(failure): { assert_true(false) }
+    }
+    unused := func(url, options) { return Err("unexpected transport dispatch") }
+    listed := client_models(create_client({"base_url":"http://gateway.example","api_key":"fixture-key","transport":unused}))
+    match listed {
+        case Err(failure): { assert_equal(failure,"Groq base URL must be HTTPS.") }
+        case Ok(response): { assert_true(false) }
+    }
+    invalid := create_client({"api_key":"fixture-key","timeout":0,"transport":unused})
+    assert_equal(client_chat(invalid,{})["message"],"Groq timeout must be a positive finite number.")
+}
+
+test "native stream accepts the terminal marker across fragmented frames" {
+    client := create_client({"api_key":"fixture-key","transport":func(url, options) {
+        assert_equal(options["stream"],true)
+        assert_equal(options["_headers"]["Accept"],"text/event-stream")
+        assert_equal(parse_json(options["_body"])["stream"],true)
+        return Ok({"_status":200,"_stream_chunks":[
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hel",
+            "lo\",\"reasoning\":\"fixture reasoning\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DO",
+            "NE]\r\n\r\n"
+        ]})
+    }})
+    streamed := client_chat(client,{"stream":true})
+    assert_true(streamed["ok"])
+    assert_equal(streamed["events"][0]["choices"][0]["delta"]["reasoning"],"fixture reasoning")
+    partial := create_client({"api_key":"fixture-key","transport":func(url, options) {
+        return Ok({"_status":200,"_body":"data: {\"choices\":[]}\n\n"})
+    }})
+    assert_false(client_chat(partial,{"stream":true})["ok"])
+    assert_false(parse_stream([false],"")["ok"])
+}
+
+test "native diagnostics preserve Groq error shape without retaining key values" {
+    client := create_client({"api_key":"fixture:\"\\key","transport":func(url, options) {
+        key := replace(options["_headers"]["Authorization"],"Bearer ","")
+        return Ok({"_status":422,"_body":to_json({"error":{"message":"invalid " + key,"code":"fixture_invalid"}})})
+    }})
+    error := client_chat(client,{})
+    assert_equal(error["message"],"invalid [REDACTED]")
+    assert_equal(parse_json(error["error_body"])["error"]["message"],"invalid [REDACTED]")
+    assert_equal(parse_json(error["error_body"])["error"]["code"],"fixture_invalid")
+    client = create_client({"api_key":"fixture-key","transport":func(url, options) { return Ok({"_status":200,"_body":"[]"}) }})
+    assert_false(client_chat(client,{})["ok"])
+}

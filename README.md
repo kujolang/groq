@@ -1,12 +1,14 @@
 # Kujo Groq Provider
 
-[![Version](https://img.shields.io/badge/version-0.1.1-black)](https://github.com/kujolang/groq/releases/tag/v0.1.1)
+[![Version](https://img.shields.io/badge/version-0.1.1-black)](https://github.com/kujolang/groq/tree/v0.1.1)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-white.svg)](https://github.com/kujolang/kujo)
 
 Fast Groq inference for Kujo through Groq's OpenAI-compatible API.
 
 ## Install
+
+The current package requires Kujo 1.6.0 or newer.
 
 ```bash
 kujo run /path/to/kennel/kennel.kujo \
@@ -23,7 +25,7 @@ from groq import create_client, client_chat
 
 client := create_client({})
 request := {
-    "model": "llama-3.3-70b-versatile",
+    "model": "openai/gpt-oss-120b",
     "messages": [
         {
             "role": "user",
@@ -39,15 +41,19 @@ print(result["data"]["choices"][0]["message"]["content"])
 
 ## Native API
 
-The native layer preserves Groq response fields, reasoning controls, tools, Compound behavior, supported vision, citations, and usage metadata.
+The native layer preserves Groq response fields, reasoning, tools, Compound
+options, supported media, and citations. Pass `"stream": true` to read buffered
+SSE frames in `result["events"]`. `client_models` returns the transport Result.
 
 ## AI SDK integration
 
-`groq_provider({"model": "llama-3.3-70b-versatile"})` supplies normalized chat and streaming semantics through the compatible driver.
+`groq_provider({"model": "openai/gpt-oss-120b"})` supplies normalized chat and streaming semantics through the compatible driver.
 
 ## Authentication and security
 
-Set `GROQ_API_KEY`. Remote endpoints require HTTPS; credentials are redacted and protected headers cannot be overridden.
+Set `GROQ_API_KEY`. Requests validate HTTPS endpoints and disable redirects.
+The SDK protects bearer and content headers and keeps Groq terminal
+accounting and metadata in the response.
 
 ## Testing and documentation
 
