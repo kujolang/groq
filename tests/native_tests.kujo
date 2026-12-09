@@ -60,3 +60,12 @@ test "native diagnostics preserve Groq error shape without retaining key values"
     client = create_client({"api_key":"fixture-key","transport":func(url, options) { return Ok({"_status":200,"_body":"[]"}) }})
     assert_false(client_chat(client,{})["ok"])
 }
+
+test "malformed native transport reply returns a structured failure" {
+    client := create_client({"api_key":"fixture-key","transport":func(url,options) {
+        return {"_status":200,"_body":"{}"}
+    }})
+    result := client_chat(client,{})
+    assert_false(result["ok"])
+    assert_equal(result["message"],"Groq transport must return a Result.")
+}
